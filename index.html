@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>「落下」- 室内と四季の手記 -</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Georgia', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+            background-color: #050508;
+            color: #d1d5db;
+            user-select: none;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* スタート画面オーバーレイ */
+        #start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(5, 5, 8, 0.95);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: opacity 1.5s ease, visibility 1.5s;
+        }
+
+        #start-overlay h1 {
+            font-size: 2.2rem;
+            letter-spacing: 0.3em;
+            color: #ff4757;
+            margin-bottom: 20px;
+            font-weight: 300;
+            text-align: center;
+        }
+
+        #start-overlay p {
+            font-size: 0.95rem;
+            letter-spacing: 0.15em;
+            color: #9ca3af;
+        }
+
+        /* UI コントロールパネル */
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            background: rgba(15, 15, 20, 0.85);
+            padding: 20px;
+            border-radius: 12px;
+            backdrop-filter: blur(8px);
+            width: 280px;
+            box-shadow: 0 4px 25px rgba(0,0,0,0.8);
+            border: 1px solid rgba(255,255,255,0.1);
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            transition: opacity 0.5s ease;
+        }
+
+        #ui h2 {
+            margin: 0 0 15px 0;
+            font-size: 18px;
+            letter-spacing: 2px;
+            color: #ff4757;
+            text-align: center;
+        }
+
+        .control-group {
+            margin-bottom: 12px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        select, button {
+            width: 100%;
+            padding: 9px;
+            border: 1px solid #444;
+            border-radius: 6px;
+            background: #2b2b2b;
+            color: #fff;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        select:hover, button:hover {
+            background: #3e3e3e;
+        }
+
+        button.btn-primary {
+            background: #e74c3c;
+            border: none;
+            font-weight: bold;
+            font-size: 14px;
+            margin-top: 5px;
+        }
+
+        button.btn-primary:hover {
+            background: #ff5252;
+        }
+
+        button:disabled {
+            background: #1a1a1a;
+            color: #555;
+            cursor: not-allowed;
+            border-color: #222;
+        }
+
+        /* 心情テキスト表示エリア */
+        #monologue-container {
+            position: absolute;
+            bottom: 10%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 85%;
+            max-width: 650px;
+            pointer-events: none;
+            z-index: 5;
+            text-align: center;
+        }
+
+        .monologue-text {
+            font-size: 1.15rem;
+            line-height: 2.2;
+            letter-spacing: 0.12em;
+            color: #e2e8f0;
+            text-shadow: 0 0 15px rgba(0, 0, 0, 1), 0 0 8px rgba(0, 0, 0, 0.9);
+            opacity: 0;
+            transition: opacity 1.5s ease-in-out;
+            background: rgba(0, 0, 0, 0.65);
+            padding: 16px 28px;
+            border-radius: 20px;
+            display: inline-block;
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            white-space: pre-wrap;
+        }
+
+        .monologue-text.show {
+            opacity: 1;
+        }
+
+        #info {
+            position: absolute;
+            bottom: 15px;
+            left: 20px;
+            background: rgba(0,0,0,0.6);
+            padding: 8px 15px;
+            border-radius: 15px;
+            font-size: 11px;
+            pointer-events: none;
+            font-family: sans-serif;
+            color: #aaa;
+            z-index: 5;
+        }
+    </style>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <!-- スタートオーバーレイ -->
+    <div id="start-overlay" onclick="startGame()">
+        <h1>落ちる者たちの手記</h1>
+        <p>— 画面をクリックして音と記憶を開始 —</p>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <!-- UIパネル -->
+    <div id="ui">
+        <h2>落下 - FALL -</h2>
+        
+        <div class="control-group">
+            <label for="object-select">オブジェクト</label>
+            <select id="object-select">
+                <option value="watermelon">スイカ</option>
+                <option value="apple">リンゴ</option>
+                <option value="cake">ケーキ</option>
+                <option value="hammer">金づち</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="season-select">季節</label>
+            <select id="season-select">
+                <option value="spring">春っぽい</option>
+                <option value="summer" selected>夏かも</option>
+                <option value="autumn">秋じゃないかも</option>
+                <option value="winter">冬の可能性もある</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="location-select">場所</label>
+            <select id="location-select">
+                <option value="washitsu">静かな和室</option>
+                <option value="yokan">ただの洋室</option>
+                <option value="shosai">洗濯できない絨毯</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <button id="start-btn" class="btn-primary">落下させる</button>
+        </div>
+
+        <div class="control-group">
+            <button id="replay-btn" disabled>リプレイ再生</button>
+        </div>
+    </div>
+
+    <!-- 心情テキスト -->
+    <div id="monologue-container">
+        <div id="monologue" class="monologue-text"></div>
+    </div>
+
+    <div id="info">ドラッグ: 視点回転 | スクロール: ズーム | 右ドラッグ: 平行移動</div>
+
+    <script>
+        // --- 季節ごとに変化する情緒的な心情テキストデータ ---
+        const monologues = {
+            spring: {
+                watermelon: [
+                    "窓の向こうで、桜が散っている……。\n夏の生き物である私は、春に生まれた。",
+                    "春のやわらかな光の中で、自分の重さだけが異質に思える。\n重力に引かれ、静かな影が床へと伸びていく。",
+                    "めぐり来る季節の始まりに、私は散りゆくのか。\nあと少しで床に当たって砕ける。",
+                    "床に触れるその瞬間、夏に生まれていたらと考えた。"
+                ],
+                apple: [
+                    "窓から舞い込む桜の花弁が、畳の上をかすめていく。\nかつて枝にいた頃のぬくもりが懐かしい。",
+                    "春の匂いは、いつも少しだけ切ない。\nどうして私は、この空間を一人落ちていくのだろう。",
+                    "ゆっくりと巡る空気の中で、私の時間だけが加速する。\n誰にも届かない叫びを抱えて。",
+                    "やわらかな春の床へ……夏に刻み込んでやる"
+                ],
+                cake: [
+                    "春のうららかな陽気が、甘いクリームを優しく包む。\nだが、私の運命は解けて崩れることだけ。",
+                    "窓辺の春風に揺られながら、最後の瞬間を待っている。\nこの甘美な姿も、あとほんの少しでおしまいだ。",
+                    "散り際こそが華と、桜は教えてくれた気がする。\n形あるものの儚さを、私は体現してみせよう。",
+                    "甘い春の残り香とともに、静かに散ろう……。"
+                ],
+                hammer: [
+                    "春の柔らかい陽光さえも、この鉄の冷たさは溶かせない。\n静まり返った部屋に、私の存在だけが重く響く。",
+                    "命が芽吹く季節の真ん中で、私はただ壊すためだけに落ちる。\n抗えぬ重力の理にしたがって。",
+                    "静寂を切り裂く準備はできている。\n春の穏やかさを、一瞬の衝動で塗り替えるために。",
+                    "覚悟は決まった。床を叩き割る一撃へと向かう。"
+                ]
+            },
+            summer: {
+                watermelon: [
+                    "閉め切られた室内に、どこか冷たい夏の影が漂う……。\n窓の外で見上げていた太陽は、もう届かない。",
+                    "氷水の冷たさが懐かしい。\n重力に身を任せるたび、胸の奥で寂しい風が鳴る。",
+                    "遠くで鳴る風鈴の音が、微かに聴こえた気がした。\n抱えきれなかった夏の記憶を抱えたまま、私は落ちる。",
+                    "鮮やかに砕け散り、この部屋の床に最後の夏の跡を刻もう。"
+                ],
+                apple: [
+                    "西日が差し込む静かな部屋で、私は影を長くしていく。\nかつて過ごした青々とした夏の木々を覚えている。",
+                    "蒸し分厚い空気さえも、私の落下を止めてはくれない。\n落下の途中で見る景色は、やけに愛おしく見える。",
+                    "底など最初から存在しないのかもしれない。\nそれでも私は、刻一刻と迫る終わりへと突き進む。",
+                    "夏の静寂へと……ゆっくりとなだれ込んでゆく。"
+                ],
+                cake: [
+                    "室内を包む夏の熱気に、少しずつ溶けていきそうだ。\n畳の上で崩れ去るのも、どこか乙な最後かもしれない。",
+                    "てっぺんの赤いイチゴだけは、どうか守り抜きたい。\nそれが私の小さな誇りであり、残されたすべてだから。",
+                    "形あるものはいつか壊れる。\nこの夏のひとときに咲いた甘い儚さを、誰かが覚えていてくれるだろうか。",
+                    "熱を帯びた影を残して散る。最後まで美しく……。"
+                ],
+                hammer: [
+                    "職人の手を離れ、閉ざされた空気を切って舞う。\n木と鉄の冷たい誇りを胸に、一直線に落ちるのみ。",
+                    "声なき叫びが、静寂に包まれた室内を満たしていく。\n迷いはない。ただ定められた床へと向かう。",
+                    "冷徹な重力が、私を終焉へと導いていく。\nこの落下の果てに、静かな眠りがあることだけを願って。",
+                    "一撃を叩き込む覚悟は、もうできている。"
+                ]
+            },
+            autumn: {
+                watermelon: [
+                    "黄昏の光が室内を茜色に染め上げていく。\n実りの季節の陰で、私の終わりが静かに始まる。",
+                    "落ち葉が風に舞うように、私もまた時の流れに身を任せる。\n去りゆく季節の寂しさが、胸を満たしていく。",
+                    "過ぎ去った日々の温もりは、もうここにはない。\n冷えていく空気の中で、私は深く沈んでいく。",
+                    "秋の深まりとともに、静かにその命を砕こう。"
+                ],
+                apple: [
+                    "紅葉の赤に染まる窓辺で、私の赤も寂しく輝いている。\n木から離れたその瞬間から、この別れは決まっていた。",
+                    "静まり返った部屋に、枯葉の擦れ合う音がかすかに届く。\n落下の軌跡は、まるで秋の落日のようだ。",
+                    "すべてが収穫され、残されたのはこの静寂だけ。\nだからこそ、この最後の一瞬が愛おしい。",
+                    "秋の床へ……黄金色の影となって溶けていこう。"
+                ],
+                cake: [
+                    "秋の長夜の静寂に、甘い香りがぽつりと漂う。\n誰にも味わわれることのないまま、私は終わりを迎える。",
+                    "窓の外を過ぎる冷たい風に、気持ちが少し揺らぐ。\n崩れることは終わりではなく、完成なのかもしれない。",
+                    "寂しげな茜色の光の中で、私の一生が幕を閉じる。\n儚くも美しい、一枚の絵画のように。",
+                    "秋の深淵へ、静かに甘く崩れ落ちていく。"
+                ],
+                hammer: [
+                    "秋の深まりとともに、この鉄の肌も一段と冷たさを増す。\n寂寥感の漂う室内に、乾いた重音を響かせるために。",
+                    "落ち葉が床に積もるように、私も避けることのできない場所へ。\n悲壮を帯びた重力が、私をまっすぐ下へと引っ張る。",
+                    "この一撃が、秋の静けさを永遠のものにするだろう。\n迷いはない。ただ一直線に突き穿つ。",
+                    "終焉の刻だ。冷たい床へと叩きつけられる。"
+                ]
+            },
+            winter: {
+                watermelon: [
+                    "霜の降りた窓の向こう、冬の凍てつく空気が満ちている。\n寒さに縮こまる室内で、私は独り静かに落ちる。",
+                    "雪のような静寂が、私のまわりを包み込んでいる。\n冷たさの中に身を投じる感覚だけが、私に生命を感じさせる。",
+                    "すべてが凍りつき、動きを止めた世界。\n私だけが重力に選ばれ、静かに加速していく。",
+                    "氷のような床へ叩きつけられ、冬の景色に溶け込もう。"
+                ],
+                apple: [
+                    "窓の外では降雪が続き、室内の音をすべて消し去っていく。\nかつて赤く熟した季節は、遠い夢の彼方へ過ぎ去った。",
+                    "白い息さえ凍りそうな静寂の中で、私は落ちていく。\nこの寂しさに満ちた空間が、どこか心地よくもある。",
+                    "雪の上に落ちる一片の花弁のように。\n誰も気づかない静かな終末が、すぐそこまで来ている。",
+                    "冬の凍てつく floor へ……最後の一粒となって散る。"
+                ],
+                cake: [
+                    "粉雪のような純白の砂糖を纏い、冬の冷気に佇む。\n暖炉の火も届かないこの場所で、私の崩壊が始まる。",
+                    "静寂が支配する部屋で、私の甘さは切なく澄み渡る。\n白の世界に解け合っていくのが、私の定めなのだろう。",
+                    "凍える夜の静けさに抱かれながら、落ちてゆく。\n砕け散る瞬間さえ、冬の奇跡のように美しくありたい。",
+                    "白銀の静寂の中へ……甘い夢のまま壊れよう。"
+                ],
+                hammer: [
+                    "凍てつく冬の鉄は、どんな衝撃にも屈しない硬度を誇る。\nだがその心は、部屋の冷気よりも冷たく澄んでいる。",
+                    "雪がすべてを覆い隠すように、私もすべてを打砕く。\n静まり返った部屋に、唯一の激動をもたらす存在として。",
+                    "息を潜める世界に対し、私の落下だけが確かな存在だ。\n逃れられぬ運命へと、ただただ疾走する。",
+                    "冬の氷原のような床を打つ。覚悟の果てに。"
+                ]
+            }
+        };
+
+        // --- Web Audio API (効果音) ---
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSmashSound(type) {
+            if (!audioCtx) return;
+            const bufferSize = audioCtx.sampleRate * 0.5;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = type === 'hammer' ? 'highpass' : 'lowpass';
+            filter.frequency.setValueAtTime(type === 'watermelon' ? 250 : 600, audioCtx.currentTime);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+            noise.start();
+        }
+
+        // --- 動的テクスチャ生成 ---
+        function createWatermelonTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#228B22';
+            ctx.fillRect(0, 0, 512, 256);
+
+            ctx.fillStyle = '#0f380f';
+            for (let i = 0; i < 512; i += 40) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                for (let y = 0; y <= 256; y += 20) {
+                    let xOffset = Math.sin(y * 0.05) * 15;
+                    ctx.lineTo(i + xOffset, y);
+                }
+                ctx.lineTo(i + 20, 256);
+                ctx.fill();
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createAppleTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            let grad = ctx.createLinearGradient(0, 0, 0, 256);
+            grad.addColorStop(0, '#ff2222');
+            grad.addColorStop(0.8, '#cc0000');
+            grad.addColorStop(1, '#888800');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.fillStyle = 'rgba(255, 230, 150, 0.3)';
+            for(let i=0; i<300; i++) {
+                ctx.fillRect(Math.random()*256, Math.random()*256, 1.5, 1.5);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createTatamiTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#8f9e5b';
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#7a884c';
+            for(let y=0; y<256; y+=4) {
+                ctx.fillRect(0, y, 256, 2);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createWoodFlooringTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#4a2e1b';
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#362113';
+            for(let x=0; x<256; x+=32) {
+                ctx.fillRect(x, 0, 2, 256);
+            }
+            ctx.fillStyle = 'rgba(0,0,0,0.15)';
+            for(let y=0; y<256; y+=8) {
+                ctx.fillRect(0, y, 256, 1);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createCarpetTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#5c1d24'; // 深い赤絨毯
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#421419';
+            for(let i=0; i<1000; i++) {
+                ctx.fillRect(Math.random()*256, Math.random()*256, 2, 2);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // --- Three.js 基本セットアップ ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+
+        const bgColor = new THREE.Color(0x050508);
+        scene.background = bgColor;
+        scene.fog = new THREE.FogExp2(0x050508, 0.025);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 8, 16);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // ライティング
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffaed, 0.7);
+        dirLight.position.set(8, 20, 10);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+
+        // 窓からの季節の光（スポットライト）
+        const windowLight = new THREE.SpotLight(0xffecd2, 1);
+        windowLight.position.set(-10, 18, -5);
+        windowLight.angle = Math.PI / 4;
+        windowLight.penumbra = 0.8;
+        windowLight.castShadow = true;
+        scene.add(windowLight);
+
+        // 季節の微粒子（室内を舞うホコリ・さくら・紅葉・雪）
+        let particleSystem = null;
+        function updateSeasonParticles(season) {
+            if (particleSystem) scene.remove(particleSystem);
+            const count = 300;
+            const geo = new THREE.BufferGeometry();
+            const pos = [];
+
+            for (let i = 0; i < count; i++) {
+                pos.push(
+                    (Math.random() - 0.5) * 20,
+                    Math.random() * 25,
+                    (Math.random() - 0.5) * 20
+                );
+            }
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+
+            let color = 0xffffff;
+            let size = 0.25;
+            if (season === 'spring') { color = 0xffb7c5; size = 0.25; } // 桜の花弁
+            if (season === 'summer') { color = 0xfffaed; size = 0.15; } // 室内光のホコリ
+            if (season === 'autumn') { color = 0xd63031; size = 0.25; } // 舞い込む落ち葉
+            if (season === 'winter') { color = 0xffffff; size = 0.2; }  // 舞い込む雪粒子
+
+            const mat = new THREE.PointsMaterial({ color: color, size: size, transparent: true, opacity: 0.75 });
+            particleSystem = new THREE.Points(geo, mat);
+            scene.add(particleSystem);
+        }
+
+        // --- 完全室内環境構築 ---
+        let roomGroup = new THREE.Group();
+        scene.add(roomGroup);
+
+        function buildEnvironment(location, season) {
+            while(roomGroup.children.length > 0){ 
+                roomGroup.remove(roomGroup.children[0]); 
+            }
+
+            // 季節に応じた室内の雰囲気・光カラー
+            let targetColor = new THREE.Color(0x050508);
+            let lightColor = 0xffecd2;
+
+            if (season === 'spring') {
+                targetColor = new THREE.Color(0x1a0d18);
+                lightColor = 0xffd1dc;
+            } else if (season === 'summer') {
+                targetColor = new THREE.Color(0x0a1520);
+                lightColor = 0xffa502; // 夕日
+            } else if (season === 'autumn') {
+                targetColor = new THREE.Color(0x1a0a05);
+                lightColor = 0xff7f50;
+            } else if (season === 'winter') {
+                targetColor = new THREE.Color(0x080f18);
+                lightColor = 0xa4b0be;
+            }
+
+            scene.background = targetColor;
+            scene.fog.color = targetColor;
+            windowLight.color.setHex(lightColor);
+
+            updateSeasonParticles(season);
+
+            // 1. 床材の設定
+            let floorMat;
+            if (location === 'washitsu') {
+                const tex = createTatamiTexture();
+                tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+                tex.repeat.set(4, 4);
+                floorMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 });
+            } else if (location === 'yokan') {
+                const tex = createWoodFlooringTexture();
+                tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+                tex.repeat.set(6, 6);
+                floorMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
+            } else { // shosai
+                const tex = createCarpetTexture();
+                tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+                tex.repeat.set(4, 4);
+                floorMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+            }
+
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            roomGroup.add(floor);
+
+            // 2. 室内の壁（奥壁・左右壁）
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x1f1f26, roughness: 0.9 });
+            
+            // 奥の壁
+            const backWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 25), wallMat);
+            backWall.position.set(0, 12.5, -12);
+            backWall.receiveShadow = true;
+            roomGroup.add(backWall);
+
+            // 左右の壁
+            const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 25), wallMat);
+            leftWall.position.set(-12, 12.5, 0);
+            leftWall.rotation.y = Math.PI / 2;
+            leftWall.receiveShadow = true;
+            roomGroup.add(leftWall);
+
+            const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(24, 25), wallMat);
+            rightWall.position.set(12, 12.5, 0);
+            rightWall.rotation.y = -Math.PI / 2;
+            rightWall.receiveShadow = true;
+            roomGroup.add(rightWall);
+
+            // 3. 室内構造・家具の追加
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x3d2314, roughness: 0.7 });
+
+            if (location === 'washitsu') {
+                // 障子枠と鴨居
+                const shojiMat = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, roughness: 0.9, transparent: true, opacity: 0.7 });
+                const shoji = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 0.1), shojiMat);
+                shoji.position.set(0, 6, -11.9);
+                roomGroup.add(shoji);
+
+                // 柱
+                for (let x of [-8, 8]) {
+                    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 25, 0.5), woodMat);
+                    pillar.position.set(x, 12.5, -11.8);
+                    roomGroup.add(pillar);
+                }
+            } else if (location === 'yokan') {
+                // 大きな洋風格子窓
+                const windowFrame = new THREE.Mesh(new THREE.BoxGeometry(10, 14, 0.3), woodMat);
+                windowFrame.position.set(0, 10, -11.8);
+                roomGroup.add(windowFrame);
+            } else if (location === 'shosai') {
+                // 本棚（壁面家具）
+                const shelfMat = new THREE.MeshStandardMaterial({ color: 0x2c180e, roughness: 0.8 });
+                const shelf = new THREE.Mesh(new THREE.BoxGeometry(14, 16, 2), shelfMat);
+                shelf.position.set(0, 8, -10.9);
+                roomGroup.add(shelf);
+            }
+        }
+
+        // --- 3Dオブジェクト生成 ---
+        function createObjectGroup(type) {
+            const group = new THREE.Group();
+
+            if (type === 'watermelon') {
+                const geo = new THREE.SphereGeometry(1.6, 32, 32);
+                const mat = new THREE.MeshStandardMaterial({ map: createWatermelonTexture(), roughness: 0.4 });
+                const main = new THREE.Mesh(geo, mat);
+                group.add(main);
+
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x1e561e, roughness: 0.8 });
+                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.6), stemMat);
+                stem.position.set(0, 1.7, 0);
+                stem.rotation.z = 0.3;
+                group.add(stem);
+
+            } else if (type === 'apple') {
+                const geo = new THREE.SphereGeometry(1.2, 32, 32);
+                geo.scale(1, 0.9, 1);
+                const mat = new THREE.MeshStandardMaterial({ map: createAppleTexture(), roughness: 0.2 });
+                const main = new THREE.Mesh(geo, mat);
+                group.add(main);
+
+                const stemMat = new THREE.MeshStandardMaterial({ color: 0x3d2314 });
+                const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5), stemMat);
+                stem.position.set(0, 1.1, 0);
+                group.add(stem);
+
+            } else if (type === 'cake') {
+                const cakeMat = new THREE.MeshStandardMaterial({ color: 0xfffdd0, roughness: 0.8 });
+                const creamMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+                const strawberryMat = new THREE.MeshStandardMaterial({ color: 0xff1122, roughness: 0.2 });
+
+                const base = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 1.8), cakeMat);
+                group.add(base);
+
+                const topCream = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.2, 1.82), creamMat);
+                topCream.position.y = 0.6;
+                group.add(topCream);
+
+                const strawberry = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 16), strawberryMat);
+                strawberry.position.set(0, 0.95, 0);
+                group.add(strawberry);
+
+            } else if (type === 'hammer') {
+                const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 });
+                const metalMat = new THREE.MeshStandardMaterial({ color: 0x7f8c8d, metalness: 0.8, roughness: 0.3 });
+
+                const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.8), woodMat);
+                const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 0.6), metalMat);
+                head.position.y = 1.3;
+
+                group.add(handle);
+                group.add(head);
+            }
+
+            group.traverse(c => { if (c.isMesh) c.castShadow = true; });
+            return group;
+        }
+
+        // --- 破片エフェクト ---
+        let debrisArray = [];
+        function createDebris(type, position) {
+            const count = type === 'watermelon' ? 45 : 25;
+            const debrisGroup = new THREE.Group();
+
+            for (let i = 0; i < count; i++) {
+                const size = Math.random() * 0.35 + 0.1;
+                const geo = new THREE.BoxGeometry(size, size, size);
+                
+                let color = 0xff2222;
+                if (type === 'watermelon') color = Math.random() > 0.3 ? 0xcc0000 : 0x228B22;
+                if (type === 'cake') color = Math.random() > 0.4 ? 0xfffdd0 : 0xff1122;
+                if (type === 'hammer') color = 0x7f8c8d;
+
+                const mat = new THREE.MeshStandardMaterial({ color: color });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.position.copy(position);
+                
+                mesh.userData.velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.3,
+                    Math.random() * 0.2 + 0.1,
+                    (Math.random() - 0.5) * 0.3
+                );
+
+                debrisGroup.add(mesh);
+                debrisArray.push(mesh);
+            }
+            scene.add(debrisGroup);
+        }
+
+        // --- ゲーム進行・状態管理 ---
+        let currentGroup = null;
+        let isFalling = false;
+        let isReplaying = false;
+        let fallSpeed = 0;
+        
+        const gravity = 0.0003; 
+        const startHeight = 22;
+
+        let currentMonologues = [];
+        let monologueIndex = 0;
+        let monologueTimer = 0;
+
+        let replayData = [];
+        let recordTimer = 0;
+
+        const monologueEl = document.getElementById('monologue');
+
+        function displayNextMonologue() {
+            if (monologueIndex < currentMonologues.length) {
+                monologueEl.classList.remove('show');
+                setTimeout(() => {
+                    monologueEl.textContent = currentMonologues[monologueIndex];
+                    monologueEl.classList.add('show');
+                    monologueIndex++;
+                }, 600);
+            }
+        }
+
+        function hideMonologue() {
+            monologueEl.classList.remove('show');
+        }
+
+        function resetScene() {
+            if (currentGroup) scene.remove(currentGroup);
+            debrisArray.forEach(d => {
+                if(d.parent) scene.remove(d.parent);
+            });
+            debrisArray = [];
+            hideMonologue();
+            
+            const type = document.getElementById('object-select').value;
+            const season = document.getElementById('season-select').value;
+            const location = document.getElementById('location-select').value;
+
+            buildEnvironment(location, season);
+
+            currentGroup = createObjectGroup(type);
+            currentGroup.position.set(0, startHeight, 0);
+            scene.add(currentGroup);
+
+            controls.target.set(0, startHeight / 2, 0);
+
+            isFalling = false;
+            isReplaying = false;
+            fallSpeed = 0;
+            monologueTimer = 0;
+            monologueIndex = 0;
+        }
+
+        function getSelectedMonologues() {
+            const type = document.getElementById('object-select').value;
+            const season = document.getElementById('season-select').value;
+            return monologues[season][type] || monologues.summer.apple;
+        }
+
+        function startFall() {
+            resetScene();
+            currentMonologues = getSelectedMonologues();
+
+            isFalling = true;
+            replayData = [];
+            document.getElementById('replay-btn').disabled = true;
+
+            displayNextMonologue();
+        }
+
+        function playReplay() {
+            if (replayData.length === 0) return;
+            resetScene();
+            currentMonologues = getSelectedMonologues();
+
+            isReplaying = true;
+            recordTimer = 0;
+            displayNextMonologue();
+        }
+
+        function startGame() {
+            initAudio();
+            const overlay = document.getElementById('start-overlay');
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.visibility = 'hidden';
+            }, 1500);
+            startFall();
+        }
+
+        // --- アニメーションループ ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 季節の粒子の下降
+            if (particleSystem) {
+                const positions = particleSystem.geometry.attributes.position.array;
+                for (let i = 1; i < positions.length; i += 3) {
+                    positions[i] -= 0.03;
+                    if (positions[i] < 0) positions[i] = 25;
+                }
+                particleSystem.geometry.attributes.position.needsUpdate = true;
+            }
+
+            if (isFalling) {
+                fallSpeed += gravity;
+                currentGroup.position.y -= fallSpeed;
+                
+                currentGroup.rotation.x += 0.003;
+                currentGroup.rotation.y += 0.005;
+
+                controls.target.y = currentGroup.position.y;
+
+                monologueTimer++;
+                if (monologueTimer % 280 === 0) {
+                    displayNextMonologue();
+                }
+
+                replayData.push({
+                    pos: currentGroup.position.clone(),
+                    rot: currentGroup.rotation.clone()
+                });
+
+                // 着地判定（室内床面）
+                if (currentGroup.position.y <= 1.0) {
+                    isFalling = false;
+                    const type = document.getElementById('object-select').value;
+                    
+                    hideMonologue();
+                    playSmashSound(type);
+                    createDebris(type, currentGroup.position);
+                    
+                    scene.remove(currentGroup);
+                    currentGroup = null;
+                    document.getElementById('replay-btn').disabled = false;
+                }
+            } else if (isReplaying) {
+                if (recordTimer < replayData.length) {
+                    const data = replayData[recordTimer];
+                    currentGroup.position.copy(data.pos);
+                    currentGroup.rotation.copy(data.rot);
+                    controls.target.y = currentGroup.position.y;
+
+                    monologueTimer++;
+                    if (monologueTimer % 280 === 0) {
+                        displayNextMonologue();
+                    }
+
+                    recordTimer++;
+                } else {
+                    isReplaying = false;
+                    const type = document.getElementById('object-select').value;
+                    hideMonologue();
+                    playSmashSound(type);
+                    createDebris(type, currentGroup.position);
+                    scene.remove(currentGroup);
+                    currentGroup = null;
+                }
+            }
+
+            // 破片の物理計算
+            debrisArray.forEach(mesh => {
+                if (mesh.position.y > 0.1) {
+                    mesh.position.add(mesh.userData.velocity);
+                    mesh.userData.velocity.y -= gravity * 30;
+                } else {
+                    mesh.position.y = 0.1;
+                }
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // イベント設定
+        document.getElementById('start-btn').addEventListener('click', () => {
+            initAudio();
+            startFall();
+        });
+        document.getElementById('replay-btn').addEventListener('click', () => {
+            initAudio();
+            playReplay();
+        });
+        document.getElementById('object-select').addEventListener('change', resetScene);
+        document.getElementById('season-select').addEventListener('change', resetScene);
+        document.getElementById('location-select').addEventListener('change', resetScene);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // 初期化実行
+        resetScene();
+        animate();
+    </script>
+</body>
+</html>
